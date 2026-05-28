@@ -2,7 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
-const statusFilters = ['Semua', 'Diproses', 'Dikirim', 'Selesai', 'Dibatalkan']
+const statusFilters = ['Semua', 'Proses', 'Kirim', 'Selesai', 'Dibatalkan']
 const periodFilters = ['Semua', 'Hari Ini']
 const productTypes = ['Makanan', 'Minuman', 'Snack', 'Lainnya']
 const today = new Date().toISOString().slice(0, 10)
@@ -104,8 +104,8 @@ const getCurrentTimeLabel = () =>
 
 const statusClass = (status) => {
   const map = {
-    Diproses: 'processing',
-    Dikirim: 'shipped',
+    Proses: 'processing',
+    Kirim: 'shipped',
     Selesai: 'completed',
     Dibatalkan: 'cancelled',
   }
@@ -234,8 +234,8 @@ const stats = computed(() => {
   const source = filteredOrders.value
   return [
     { id: 'total', label: 'Total Order', value: source.length },
-    { id: 'ongoing', label: 'Sedang Diproses', value: source.filter((item) => item.status === 'Diproses').length },
-    { id: 'shipped', label: 'Dalam Pengiriman', value: source.filter((item) => item.status === 'Dikirim').length },
+    { id: 'ongoing', label: 'Sedang Diproses', value: source.filter((item) => item.status === 'Proses').length },
+    { id: 'shipped', label: 'Dalam Pengiriman', value: source.filter((item) => item.status === 'Kirim').length },
     { id: 'completed', label: 'Selesai', value: source.filter((item) => item.status === 'Selesai').length },
   ]
 })
@@ -583,7 +583,7 @@ const saveOrder = () => {
       qty: totalQty,
       items: orderItems,
       totalAmount,
-      status: 'Diproses',
+      status: 'Proses',
       time: getCurrentTimeLabel(),
       date: today,
       timeline: [{ id: 1, text: `Order dibuat ${actorLabel}`, meta: getCurrentTimeLabel() }],
@@ -655,8 +655,8 @@ const advanceOrderStatus = (orderId) => {
   }
 
   const statusFlow = {
-    Diproses: { next: 'Dikirim', text: 'Order masuk pengiriman' },
-    Dikirim: { next: 'Selesai', text: 'Order selesai' },
+    Proses: { next: 'Kirim', text: 'Order masuk pengiriman' },
+    Kirim: { next: 'Selesai', text: 'Order selesai' },
   }
 
   orders.value = orders.value.map((order) => {
@@ -793,7 +793,7 @@ resetForm()
                       :disabled="order.status === 'Selesai' || order.status === 'Dibatalkan'"
                       @click.stop="advanceOrderStatus(order.id)"
                     >
-                      {{ order.status === 'Diproses' ? 'Kirim' : 'Selesaikan' }}
+                      {{ order.status === 'Proses' ? 'Kirim' : 'Selesaikan' }}
                     </button>
                     <button class="btn btn-soft xsmall" @click.stop="openEditForm(order)">Edit</button>
                     <button
@@ -829,7 +829,7 @@ resetForm()
               :disabled="selectedOrder.status === 'Selesai' || selectedOrder.status === 'Dibatalkan'"
               @click="advanceOrderStatus(selectedOrder.id)"
             >
-              {{ selectedOrder.status === 'Diproses' ? 'Kirim Order' : 'Selesaikan Order' }}
+              {{ selectedOrder.status === 'Proses' ? 'Kirim Order' : 'Selesaikan Order' }}
             </button>
             <button class="btn btn-soft" @click="openEditForm(selectedOrder)">Edit Order</button>
             <button
@@ -917,7 +917,7 @@ resetForm()
                 Total item:
                 <strong>{{ estimatedTotalQty }}</strong>
               </p>
-              <p>Status default order baru: <strong>Diproses</strong></p>
+              <p>Status default order baru: <strong>Proses</strong></p>
             </div>
             <p v-if="formError" class="form-error">{{ formError }}</p>
 

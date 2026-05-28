@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '../api'
 
-const statusFilters = ['Semua', 'Diproses', 'Dikirim', 'Selesai', 'Dibatalkan']
+const statusFilters = ['Semua', 'Proses', 'Kirim', 'Selesai', 'Dibatalkan']
 const periodFilters = ['Semua', 'Hari Ini']
 const productTypes = ['Makanan', 'Minuman', 'Snack', 'Lainnya']
 const ordersStorageKey = 'sarapantelur.orders'
@@ -52,7 +52,7 @@ const fetchOrders = async () => {
       qty: o.jumlah,
       items: [{ name: o.nama_produk, qty: o.jumlah, price: Math.round(o.total_harga / o.jumlah) }],
       totalAmount: o.total_harga,
-      status: o.status_pesanan === 'Proses' ? 'Diproses' : o.status_pesanan,
+      status: o.status_pesanan,
       time: new Date(o.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
       date: new Date(o.created_at).toISOString().slice(0, 10),
       timeline: []
@@ -105,8 +105,8 @@ const getCurrentTimeLabel = () =>
 
 const statusClass = (status) => {
   const map = {
-    Diproses: 'processing',
-    Dikirim: 'shipped',
+    Proses: 'processing',
+    Kirim: 'shipped',
     Selesai: 'completed',
     Dibatalkan: 'cancelled',
   }
@@ -235,8 +235,8 @@ const stats = computed(() => {
   const source = filteredOrders.value
   return [
     { id: 'total', label: 'Total Order', value: source.length },
-    { id: 'ongoing', label: 'Sedang Diproses', value: source.filter((item) => item.status === 'Diproses').length },
-    { id: 'shipped', label: 'Dalam Pengiriman', value: source.filter((item) => item.status === 'Dikirim').length },
+    { id: 'ongoing', label: 'Sedang Diproses', value: source.filter((item) => item.status === 'Proses').length },
+    { id: 'shipped', label: 'Dalam Pengiriman', value: source.filter((item) => item.status === 'Kirim').length },
     { id: 'completed', label: 'Selesai', value: source.filter((item) => item.status === 'Selesai').length },
   ]
 })
@@ -389,6 +389,8 @@ const createProduct = async () => {
       formData.append('foto_produk', blob, 'image.jpg')
     }
 
+    const token = localStorage.getItem('token');
+
     await api.post('/produk', formData, {
       headers: { 'Content-Type': 'multipart/form-data' }
     })
@@ -471,12 +473,14 @@ const cancelEditMenuOption = () => {
   editImageInputKey.value += 1
 }
 
-const saveEditMenuOption = () => {
+const saveEditMenuOption = async () => {
+  console.log('CCTV 1: Tombol simpan edit berhasil di tekan');
   if (!isAdmin.value) {
     return
   }
 
   const index = menuEditIndex.value
+  console.log('CCTV 2: Index produk yang di edit', index);
   if (index === null) {
     return
   }
@@ -485,10 +489,45 @@ const saveEditMenuOption = () => {
   const type = menuEditDraft.type
   const price = Number(menuEditDraft.price)
   const image = menuEditDraft.image.trim()
+  console.log('CCTV 3: Data draf yang terbaca', {name, type, price});
 
   if (!name || !Number.isFinite(price) || price < 1000 || !productTypes.includes(type)) {
+    console.log('BERHENTI DI SINI: Validasi gagal! Pastikan nama, tipe, dan harga benar.')
     menuEditError.value = 'Data produk tidak valid.'
     return
+  }
+
+  try {
+    console.log("CCTV 4: Lolos validasi, mulai menyusun FormData...");
+    const product_id = menuOptions.value[index].id;
+    
+    const formData = new FormData();
+    formData.append('nama_produk', name);
+    formData.append('jenis_produk', type);
+    formData.append('harga_produk', price);
+    
+    if (image && image.startsWith('data:')) {
+      const res = await fetch(image);
+      const blob = await res.blob();
+      formData.append('foto_produk', blob, 'image.jpg');
+    }
+
+    const token = localStorage.getItem('token');
+    console.log("CCTV 5: Menembak API Backend sekarang! Dor!");
+    
+    await api.put(`/produk/${product_id}`, formData, {
+      headers: { 
+        'Content-Type': 'multipart/form-data',
+        'Authorization': `Bearer ${token}` 
+      }
+    });
+
+    console.log("CCTV 6: Sukses! Backend berhasil merespons.");
+    await fetchProducts(); 
+    cancelEditMenuOption(); 
+  } catch (err) {
+    console.error("🚨 GAGAL NEMBAK API:", err);
+    menuEditError.value = 'Gagal menyimpan perubahan ke server.';
   }
 
   const duplicate = menuOptions.value.some(
@@ -573,11 +612,16 @@ const saveOrder = async () => {
   }
 
   const totalAmount = estimatedTotal.value
-  const totalQty = estimatedTotalQty.value
   
-  const firstItem = orderItems[0]
-  const product = menuOptions.value.find(p => normalizeName(p.name) === normalizeName(firstItem.name))
-  if (!product) {
+  const payloadItems = orderItems.map(item => {
+    const p = menuOptions.value.find(m => normalizeName(m.name) === normalizeName(item.name))
+    return {
+      produk_id: p ? p.id : null,
+      jumlah: item.qty
+    }
+  }).filter(item => item.produk_id)
+
+  if (!payloadItems.length) {
     formError.value = 'Produk tidak valid.'
     return
   }
@@ -586,8 +630,7 @@ const saveOrder = async () => {
     if (formMode.value === 'create') {
       const response = await api.post('/orders', {
         nama_pelanggan: customerVal,
-        produk_id: product.id,
-        jumlah: totalQty,
+        items: payloadItems,
         total_harga: totalAmount
       })
       if (isCustomer.value) {
@@ -600,8 +643,7 @@ const saveOrder = async () => {
       if (!isAdmin.value) return
       await api.put(`/orders/${editingOrderId.value}`, {
         nama_pelanggan: customerVal,
-        produk_id: product.id,
-        jumlah: totalQty,
+        items: payloadItems,
         total_harga: totalAmount
       })
       openCreateForm()
@@ -617,11 +659,8 @@ const cancelOrder = async (orderId) => {
   const order = orders.value.find(o => o.id === orderId)
   if (!order || order.status === 'Selesai' || order.status === 'Dibatalkan') return
   try {
-    const product = menuOptions.value.find(p => normalizeName(p.name) === normalizeName(order.items[0].name))
     await api.put(`/orders/${orderId}`, {
       nama_pelanggan: order.customer,
-      produk_id: product ? product.id : null,
-      jumlah: order.qty,
       total_harga: order.totalAmount,
       status_pesanan: 'Dibatalkan'
     })
@@ -633,15 +672,12 @@ const advanceOrderStatus = async (orderId) => {
   if (!isAdmin.value) return
   const order = orders.value.find(o => o.id === orderId)
   if (!order) return
-  const statusFlow = { Diproses: 'Dikirim', Dikirim: 'Selesai' }
+  const statusFlow = { Proses: 'Kirim', Kirim: 'Selesai' }
   const nextStatus = statusFlow[order.status]
   if (!nextStatus) return
   try {
-    const product = menuOptions.value.find(p => normalizeName(p.name) === normalizeName(order.items[0].name))
     await api.put(`/orders/${orderId}`, {
       nama_pelanggan: order.customer,
-      produk_id: product ? product.id : null,
-      jumlah: order.qty,
       total_harga: order.totalAmount,
       status_pesanan: nextStatus
     })
@@ -758,7 +794,7 @@ resetForm()
                       :disabled="order.status === 'Selesai' || order.status === 'Dibatalkan'"
                       @click.stop="advanceOrderStatus(order.id)"
                     >
-                      {{ order.status === 'Diproses' ? 'Kirim' : 'Selesaikan' }}
+                      {{ order.status === 'Proses' ? 'Kirim' : 'Selesaikan' }}
                     </button>
                     <button class="btn btn-soft xsmall" @click.stop="openEditForm(order)">Edit</button>
                     <button
@@ -794,7 +830,7 @@ resetForm()
               :disabled="selectedOrder.status === 'Selesai' || selectedOrder.status === 'Dibatalkan'"
               @click="advanceOrderStatus(selectedOrder.id)"
             >
-              {{ selectedOrder.status === 'Diproses' ? 'Kirim Order' : 'Selesaikan Order' }}
+              {{ selectedOrder.status === 'Proses' ? 'Kirim Order' : 'Selesaikan Order' }}
             </button>
             <button class="btn btn-soft" @click="openEditForm(selectedOrder)">Edit Order</button>
             <button
@@ -882,7 +918,7 @@ resetForm()
                 Total item:
                 <strong>{{ estimatedTotalQty }}</strong>
               </p>
-              <p>Status default order baru: <strong>Diproses</strong></p>
+              <p>Status default order baru: <strong>Proses</strong></p>
             </div>
             <p v-if="formError" class="form-error">{{ formError }}</p>
 
