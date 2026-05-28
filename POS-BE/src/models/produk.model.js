@@ -19,7 +19,21 @@ exports.getByName = async (nama_produk) => {
 // menyimpan produk baru
 exports.create = async (data) => {
     await db.query(
-        'INSERT INTO produk (id, nama_produk, harga_produk, jenis_produk, foto_produk) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO produk (id, nama_produk, harga_produk, jenis_produk, foto_produk, deleted_at) VALUES (?, ?, ?, ?, ?, NULL)',
         [data.id, data.nama_produk, data.harga_produk, data.jenis_produk, data.foto_produk]
     )
 }
+
+exports.update = async (id, data) => {
+    if (data.foto_produk) {
+        await db.query(
+            'UPDATE produk SET nama_produk = ?, harga_produk = ?, jenis_produk = ?, foto_produk = ? WHERE id = ?',
+            [data.nama_produk, data.harga_produk, data.jenis_produk, data.foto_produk, id]
+        );
+    } else {
+        await db.query(
+            'UPDATE produk SET nama_produk = ?, harga_produk = ?, jenis_produk = ? WHERE id = ?',
+            [data.nama_produk, data.harga_produk, data.jenis_produk, id]
+        );
+    }
+};
