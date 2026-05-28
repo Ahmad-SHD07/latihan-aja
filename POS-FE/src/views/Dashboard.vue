@@ -2,6 +2,13 @@
 import { computed, onMounted, ref } from 'vue'
 import api from '../api'
 
+const formatDateLocal = (d) => {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
 const todayLabel = new Date().toLocaleDateString('id-ID', {
   weekday: 'long',
   day: '2-digit',
@@ -60,7 +67,7 @@ const fetchDashboardData = async () => {
     
     chartsData.chart_harian.forEach(item => {
       // Backend returns string date like "2026-05-25T00:00:00.000Z"
-      const dateKey = new Date(item.tanggal).toISOString().slice(0, 10)
+      const dateKey = formatDateLocal(new Date(item.tanggal))
       if (dayMap.has(dateKey)) {
         dayMap.get(dateKey).amount = item.amount || 0
       }
@@ -91,7 +98,7 @@ const getLast7Days = () => {
     const date = new Date(now)
     date.setDate(now.getDate() - i)
     days.push({
-      key: date.toISOString().slice(0, 10),
+      key: formatDateLocal(date),
       day: date.toLocaleDateString('id-ID', { weekday: 'short' }),
     })
   }

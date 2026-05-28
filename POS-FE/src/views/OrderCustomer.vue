@@ -3,7 +3,7 @@ import { computed, reactive, ref, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import api from '../api'
 
-const statusFilters = ['Semua', 'Diproses', 'Dikirim', 'Selesai', 'Dibatalkan']
+const statusFilters = ['Semua', 'Proses', 'Kirim', 'Selesai', 'Dibatalkan']
 const periodFilters = ['Semua', 'Hari Ini']
 const productTypes = ['Makanan', 'Minuman', 'Snack', 'Lainnya']
 const ordersStorageKey = 'sarapantelur.orders'
@@ -52,7 +52,7 @@ const fetchOrders = async () => {
       qty: o.jumlah,
       items: [{ name: o.nama_produk, qty: o.jumlah, price: Math.round(o.total_harga / o.jumlah) }],
       totalAmount: o.total_harga,
-      status: o.status_pesanan === 'Proses' ? 'Diproses' : o.status_pesanan,
+      status: o.status_pesanan,
       time: new Date(o.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
       date: new Date(o.created_at).toISOString().slice(0, 10),
       timeline: []
@@ -105,8 +105,8 @@ const getCurrentTimeLabel = () =>
 
 const statusClass = (status) => {
   const map = {
-    Diproses: 'processing',
-    Dikirim: 'shipped',
+    Proses: 'processing',
+    Kirim: 'shipped',
     Selesai: 'completed',
     Dibatalkan: 'cancelled',
   }
@@ -235,8 +235,8 @@ const stats = computed(() => {
   const source = filteredOrders.value
   return [
     { id: 'total', label: 'Total Order', value: source.length },
-    { id: 'ongoing', label: 'Sedang Diproses', value: source.filter((item) => item.status === 'Diproses').length },
-    { id: 'shipped', label: 'Dalam Pengiriman', value: source.filter((item) => item.status === 'Dikirim').length },
+    { id: 'ongoing', label: 'Sedang Diproses', value: source.filter((item) => item.status === 'Proses').length },
+    { id: 'shipped', label: 'Dalam Pengiriman', value: source.filter((item) => item.status === 'Kirim').length },
     { id: 'completed', label: 'Selesai', value: source.filter((item) => item.status === 'Selesai').length },
   ]
 })
@@ -573,11 +573,16 @@ const saveOrder = async () => {
   }
 
   const totalAmount = estimatedTotal.value
-  const totalQty = estimatedTotalQty.value
   
-  const firstItem = orderItems[0]
-  const product = menuOptions.value.find(p => normalizeName(p.name) === normalizeName(firstItem.name))
-  if (!product) {
+  const payloadItems = orderItems.map(item => {
+    const p = menuOptions.value.find(m => normalizeName(m.name) === normalizeName(item.name))
+    return {
+      produk_id: p ? p.id : null,
+      jumlah: item.qty
+    }
+  }).filter(item => item.produk_id)
+
+  if (!payloadItems.length) {
     formError.value = 'Produk tidak valid.'
     return
   }
@@ -586,8 +591,7 @@ const saveOrder = async () => {
     if (formMode.value === 'create') {
       const response = await api.post('/orders', {
         nama_pelanggan: customerVal,
-        produk_id: product.id,
-        jumlah: totalQty,
+        items: payloadItems,
         total_harga: totalAmount
       })
       if (isCustomer.value) {
@@ -600,8 +604,7 @@ const saveOrder = async () => {
       if (!isAdmin.value) return
       await api.put(`/orders/${editingOrderId.value}`, {
         nama_pelanggan: customerVal,
-        produk_id: product.id,
-        jumlah: totalQty,
+        items: payloadItems,
         total_harga: totalAmount
       })
       openCreateForm()
@@ -617,11 +620,8 @@ const cancelOrder = async (orderId) => {
   const order = orders.value.find(o => o.id === orderId)
   if (!order || order.status === 'Selesai' || order.status === 'Dibatalkan') return
   try {
-    const product = menuOptions.value.find(p => normalizeName(p.name) === normalizeName(order.items[0].name))
     await api.put(`/orders/${orderId}`, {
       nama_pelanggan: order.customer,
-      produk_id: product ? product.id : null,
-      jumlah: order.qty,
       total_harga: order.totalAmount,
       status_pesanan: 'Dibatalkan'
     })
@@ -633,15 +633,12 @@ const advanceOrderStatus = async (orderId) => {
   if (!isAdmin.value) return
   const order = orders.value.find(o => o.id === orderId)
   if (!order) return
-  const statusFlow = { Diproses: 'Dikirim', Dikirim: 'Selesai' }
+  const statusFlow = { Proses: 'Kirim', Kirim: 'Selesai' }
   const nextStatus = statusFlow[order.status]
   if (!nextStatus) return
   try {
-    const product = menuOptions.value.find(p => normalizeName(p.name) === normalizeName(order.items[0].name))
     await api.put(`/orders/${orderId}`, {
       nama_pelanggan: order.customer,
-      produk_id: product ? product.id : null,
-      jumlah: order.qty,
       total_harga: order.totalAmount,
       status_pesanan: nextStatus
     })
